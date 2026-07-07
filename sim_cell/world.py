@@ -1,6 +1,7 @@
 """PyBullet physics client wrapper: connection, clock, ground plane."""
 
 import math
+import os
 import time
 
 import pybullet as p
@@ -20,7 +21,17 @@ class BulletWorld:
     def __init__(self, cfg: SimConfig, gui: bool = False):
         self.cfg = cfg
         self.gui = gui
-        self.cid = p.connect(p.GUI if gui else p.DIRECT)
+        if gui:
+            safe_gui = os.environ.get("SIM_ENV_SAFE_GUI", "").lower() in {"1", "true", "yes"}
+            if cfg.gui_force_software_gl or safe_gui:
+                os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+            options = "--opengl2" if safe_gui else cfg.gui_options
+            if options:
+                self.cid = p.connect(p.GUI, options=options)
+            else:
+                self.cid = p.connect(p.GUI)
+        else:
+            self.cid = p.connect(p.DIRECT)
         p.setAdditionalSearchPath(pybullet_data.getDataPath(), physicsClientId=self.cid)
         p.setTimeStep(cfg.timestep, physicsClientId=self.cid)
         p.setGravity(0.0, 0.0, cfg.gravity, physicsClientId=self.cid)
@@ -43,7 +54,7 @@ class BulletWorld:
             rgba=_FLOOR_RGBA,
             collision=False,
         )
-        if gui:
+        if gui and cfg.gui_show_floor_grid:
             self._add_floor_grid()
         self.t = 0.0
         self._wall_deadline = None
@@ -132,7 +143,11 @@ class BulletWorld:
 
     def _configure_gui_view(self):
         p.configureDebugVisualizer(p.COV_ENABLE_GUI, 0, physicsClientId=self.cid)
-        p.configureDebugVisualizer(p.COV_ENABLE_SHADOWS, 1, physicsClientId=self.cid)
+        p.configureDebugVisualizer(
+            p.COV_ENABLE_SHADOWS,
+            1 if self.cfg.gui_shadows else 0,
+            physicsClientId=self.cid,
+        )
         p.resetDebugVisualizerCamera(
             cameraDistance=2.15,
             cameraYaw=42.0,

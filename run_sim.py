@@ -28,10 +28,6 @@ def main(argv: list[str] | None = None):
                         help="picker mode only: restrict object shape")
     parser.add_argument("--no-domain-randomization", action="store_true",
                         help="picker mode only: disable randomized object/belt values")
-    parser.add_argument("--no-record", action="store_true",
-                        help="picker mode only: do not save episode training data")
-    parser.add_argument("--data-dir", default=None,
-                        help="picker mode only: episode data folder")
     parser.add_argument("--move-demo", action="store_true",
                         help="view_cell mode only: move the arm through demo waypoints")
     parser.add_argument("--no-box", action="store_true",
@@ -80,10 +76,6 @@ def _picker_argv(args) -> list[str]:
         argv.extend(["--shape", args.shape])
     if args.no_domain_randomization:
         argv.append("--no-domain-randomization")
-    if args.no_record:
-        argv.append("--no-record")
-    if args.data_dir is not None:
-        argv.extend(["--data-dir", args.data_dir])
     return argv
 
 

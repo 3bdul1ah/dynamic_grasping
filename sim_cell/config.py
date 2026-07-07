@@ -10,12 +10,6 @@ from typing import List
 SIM_ENV_ROOT = Path(__file__).resolve().parents[1]
 ASSET_ROOT = SIM_ENV_ROOT / "assets"
 GENERATED_ASSET_DIR = ASSET_ROOT / "generated"
-DATA_ROOT = SIM_ENV_ROOT / "data"
-# Per-gripper training-data folders under DATA_ROOT.
-DATA_DIR_NAMES = {
-    "robotiq_2f140_gripper": "data_2f140",
-    "vgc10_gripper": "data_vgc10",
-}
 
 DOOSAN_ASSET_DIR = ASSET_ROOT / "robots" / "doosan_m1013"
 DOOSAN_VISUAL_MESH_DIR = DOOSAN_ASSET_DIR / "meshes" / "visual"
@@ -65,6 +59,13 @@ class SimConfig:
     solver_residual_threshold: float = 1.0e-7
     # In GUI mode, sleep each step so the simulation runs at wall-clock speed.
     slow_to_realtime: bool = True
+    # Empty = PyBullet's normal GUI renderer. Set SIM_ENV_SAFE_GUI=1 to force
+    # software OpenGL2 if the local graphics driver crashes.
+    gui_options: str = ""
+    gui_force_software_gl: bool = False
+    gui_shadows: bool = True
+    # PyBullet debug-line drawing can crash some OpenGL2/Mesa GUI sessions.
+    gui_show_floor_grid: bool = False
 
 
 @dataclass

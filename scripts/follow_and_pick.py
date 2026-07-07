@@ -19,11 +19,10 @@ import numpy as np
 import pybullet as p
 
 from sim_cell.config import (
-    ALL_SHAPES, CameraConfig, DATA_DIR_NAMES, DATA_ROOT, LUGGAGE_SHAPE, RobotConfig,
+    ALL_SHAPES, CameraConfig, LUGGAGE_SHAPE, RobotConfig,
 )
 from sim_cell.env import SimEnv
 from sim_cell.objects import ObjectSpec
-from sim_cell.recorder import EpisodeRecorder
 from sim_cell.transforms import top_down_orientation, yaw_from_quat
 
 GraspMode = Literal["finger", "suction"]
@@ -396,16 +395,13 @@ def follow_for_duration(env: SimEnv, profile: PickerProfile, state_source: State
     return ok
 
 
-def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec,
-             recorder=None) -> bool:
+def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec) -> bool:
     state_source = StateSource(env, box)
 
     print("  waiting until object is reachable")
-    _record_phase(recorder, "waiting_reach")
     state = wait_for_reachable_state(env, profile, state_source, spec)
     if state is None:
         print("  target never entered reachable pickup window")
-        _record_phase(recorder, "failed_unreachable")
         env.move_home(1.2)
         return False
     grasp_z, hover_z, close_width = grasp_targets(env, profile, spec, state)
@@ -417,31 +413,25 @@ def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec,
         f" speed {speed:.2f} m/s"
         f" close {close_width * 1000:.0f} mm"
     )
-    _record_phase(recorder, "approach")
     motion = approach_reachable_object(env, profile, state_source, spec)
     if motion is None:
         print("  target left reachable window during approach")
-        _record_phase(recorder, "failed_approach")
         env.open_gripper(wait=0.2)
         env.move_home(1.2)
         return False
 
     print("  following reachable object")
-    _record_phase(recorder, "follow")
     if not follow_for_duration(env, profile, state_source, spec, motion, 0.2):
         print("  target was lost before descend")
-        _record_phase(recorder, "failed_before_descend")
         env.open_gripper(wait=0.2)
         env.move_home(1.2)
         return False
 
     if profile.uses_suction:
         print("  descending with suction active")
-        _record_phase(recorder, "descend_suction")
         env.gripper.close(close_width)
     else:
         print("  descending while following")
-        _record_phase(recorder, "descend_finger")
     t0 = env.world.t
     def descend_tick(t):
         if profile.uses_suction and env.gripper.holding(box):
@@ -466,14 +456,12 @@ def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec,
         return s >= 1.0 and (done or ready)
     if not run_ticks(env, DESCEND_TIME + 0.5, descend_tick):
         print("  target was lost during descend")
-        _record_phase(recorder, "failed_descend")
         env.open_gripper(wait=0.2)
         env.move_home(1.2)
         return False
 
     if not (profile.uses_suction and env.gripper.holding(box)):
         print("  activating gripper")
-        _record_phase(recorder, "close")
         close_tcp = motion.position.copy()
         close_hold_position = None
         close_hold_yaw = None
@@ -535,7 +523,6 @@ def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec,
         close_timeout = SUCTION_CLOSE_TIMEOUT if profile.uses_suction else CLOSE_TIMEOUT
         if not run_ticks(env, close_timeout, close_tick):
             print("  gripper did not establish a stable hold")
-            _record_phase(recorder, "failed_close")
             env.open_gripper(wait=0.2)
             env.move_home(1.2)
             return False
@@ -559,11 +546,9 @@ def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec,
         )
         return False
     settle_time = 0.15 if profile.uses_suction else FINGER_SETTLE_TIME
-    _record_phase(recorder, "settle")
     run_ticks(env, settle_time, settle_tick)
 
     print("  lifting")
-    _record_phase(recorder, "lift")
     lift_speed = (
         ROUND_OBJECT_LIFT_TCP_SPEED
         if not profile.uses_suction and spec.shape == "cylinder"
@@ -590,18 +575,13 @@ def pick_one(env: SimEnv, profile: PickerProfile, box: int, spec: ObjectSpec,
     if success:
         env.gripper.close(close_width)
         print(f"  returning home with object for {POST_PICK_HOME_HOLD_TIME:.0f} s")
-        _record_phase(recorder, "return_home")
         env.move_home(POST_PICK_HOME_TIME)
         env.gripper.close(close_width)
         env.run(POST_PICK_HOME_HOLD_TIME)
         success = env.gripper.holding(box)
         if not success:
             print("  object was lost before home")
-            _record_phase(recorder, "failed_return_home")
-        else:
-            _record_phase(recorder, "home_holding")
     else:
-        _record_phase(recorder, "failed_lift")
         env.open_gripper(wait=0.2)
         env.move_home(1.2)
     return success
@@ -638,12 +618,7 @@ def reset_episode_start(env: SimEnv):
     env.open_gripper(wait=0.15)
 
 
-def _record_phase(recorder, phase: str):
-    if recorder is not None:
-        recorder.set_phase(phase)
-
-
-def run_picker(profile: PickerProfile, argv: list[str] | None = None, recorder=None):
+def run_picker(profile: PickerProfile, argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=f"Run {profile.name} picking.")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("-n", "--picks", type=int, default=0,
@@ -654,17 +629,7 @@ def run_picker(profile: PickerProfile, argv: list[str] | None = None, recorder=N
                         help="restrict to one shape family (default: all)")
     parser.add_argument("--no-domain-randomization", action="store_true",
                         help="disable randomized speed, spawn position, yaw, mass, and contact parameters")
-    parser.add_argument("--no-record", action="store_true",
-                        help="do not save episode training data")
-    parser.add_argument("--data-dir", default=None,
-                        help="episode data folder (default: data/data_2f140 or data/data_vgc10)")
     args = parser.parse_args(argv)
-
-    if recorder is None and not args.no_record:
-        data_dir = args.data_dir or (
-            DATA_ROOT / DATA_DIR_NAMES.get(profile.name, f"data_{profile.name}")
-        )
-        recorder = EpisodeRecorder(data_dir)
 
     env = SimEnv(
         gui=not args.headless,
@@ -672,8 +637,6 @@ def run_picker(profile: PickerProfile, argv: list[str] | None = None, recorder=N
         robot_cfg=profile.robot_cfg,
         camera_cfg=profile.camera_cfg,
     )
-    if recorder is not None:
-        recorder.attach(env)
     if args.speed is not None:
         env.conveyor.set_speed(args.speed)
 
@@ -697,17 +660,6 @@ def run_picker(profile: PickerProfile, argv: list[str] | None = None, recorder=N
                 domain_randomization=randomize,
             )
             spawn_pos, _ = env.box_pose(box)
-            if recorder is not None:
-                recorder.start_episode(
-                    env=env,
-                    profile=profile,
-                    episode_index=attempt,
-                    body_id=box,
-                    spec=spec,
-                    spawn_position=spawn_pos,
-                    seed=args.seed,
-                    domain_randomization=randomize,
-                )
             print(f"pick {attempt}: {spec.shape}"
                   f"  grasp width {spec.grasp_width * 1000:.0f} mm"
                   f"  height {spec.height * 1000:.0f} mm"
@@ -715,12 +667,10 @@ def run_picker(profile: PickerProfile, argv: list[str] | None = None, recorder=N
                   f"  offset {spec.lateral_offset * 1000:+.0f} mm"
                   f"  spawn y {spawn_pos[1]:+.2f} m"
                   f"  belt speed {env.conveyor.speed:.2f} m/s")
-            success = pick_one(env, profile, box, spec, recorder=recorder)
+            success = pick_one(env, profile, box, spec)
             successes += int(success)
             print(f"pick {attempt}: {'SUCCESS' if success else 'FAILED'}"
                   f"  ({successes}/{attempt})")
-            if recorder is not None:
-                recorder.finish_episode(env=env, success=success)
             last_requested_episode = bool(args.picks and attempt >= args.picks)
             if last_requested_episode:
                 if not success:

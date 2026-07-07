@@ -1,13 +1,14 @@
 # M1013 Conveyor Pick Sim
 
-PyBullet conveyor picking simulator for the Doosan M1013. It is built for
-dynamic grasping model training with realistic physics, motion limits, and
-automatic episode data collection.
+PyBullet conveyor picking simulator for the Doosan M1013. It models a moving
+conveyor workcell with realistic contact, motion limits, suction behavior, and
+scripted pick execution. Reinforcement-learning experiments live under `RL/`
+and train directly against the PyBullet environment.
 
-The simulator models one M1013 workcell over a moving conveyor. It supports a
-Robotiq 2F-140 finger gripper and an OnRobot VGC10 suction gripper. The picker
-uses PyBullet object state for tracking. The wrist camera is shown only as a GUI
-preview, and it is not used for picking, depth, training, logging, or control.
+The simulator supports a Robotiq 2F-140 finger gripper and an OnRobot VGC10
+suction gripper. The picker uses PyBullet object state for tracking. The wrist
+camera is shown only as a GUI preview and is not used for picking, depth,
+training, logging, or control.
 
 ## Showcase
 
@@ -53,6 +54,9 @@ python -m pip install -r requirements.txt
 python run_sim.py
 ```
 
+Dependencies are `numpy==2.5.1`, `pybullet==3.2.7`, `pillow==11.3.0`, and
+`torch`.
+
 ## Run
 
 Start the interactive prompt with:
@@ -76,16 +80,64 @@ python run_sim.py --mode vgc10_gripper -n 10 --speed 0.20
 python run_sim.py --mode robotiq_2f140_gripper -n 10 --seed 7
 python run_sim.py --mode robotiq_2f140_gripper -n 3 --shape long_box
 python run_sim.py --mode vgc10_gripper -n 3 --headless
-python run_sim.py --mode vgc10_gripper -n 3 --no-record
-python run_sim.py --mode vgc10_gripper -n 3 --data-dir data/experiment_a
 ```
 
 Interactive mode always uses the GUI, all primitive shape families, randomized
 belt and object values, and the camera preview.
 
+## RL Training
+
+The active learning path is reinforcement learning in `RL/`, where a PPO policy
+controls task-space TCP deltas, yaw deltas, and the VGC10 suction gate directly
+in PyBullet.
+
+Train a VGC10 PPO policy:
+
+```bash
+python RL/train_vgc10_ppo.py --timesteps 20000 --device cpu
+```
+
+Use GPU training when CUDA is available:
+
+```bash
+python RL/train_vgc10_ppo.py --gpu --timesteps 20000
+python RL/train_vgc10_ppo.py --gpu --cuda-index 1 --timesteps 20000
+python RL/train_vgc10_ppo.py --device auto --timesteps 20000
+```
+
+If `--gpu` is requested but CUDA cannot initialize, the trainer exits with a
+clear driver/PyTorch message instead of starting a broken run.
+
+Training always opens the PyBullet GUI. If `RL/runs/**/policy.pt` exists, the
+trainer resumes the newest policy by default and keeps improving it. New runs
+start with scripted suction warm-start steps before PPO updates. When training
+finishes, the PyBullet window stays open until you close it or press Ctrl+C.
+By default, RL training randomizes object type, size, mass, friction, yaw,
+spawn location, and conveyor speed. Use `--fixed-speed` or
+`--no-domain-randomization` only for controlled debugging.
+
+The GUI uses PyBullet's normal renderer and shadows by default. If a local
+graphics driver crashes, rerun with `SIM_ENV_SAFE_GUI=1` to force software
+OpenGL2.
+
+Evaluate a saved policy:
+
+```bash
+python RL/evaluate_vgc10_policy.py --episodes 5
+python RL/evaluate_vgc10_policy.py --checkpoint RL/runs/<run>/policy.pt --episodes 3
+```
+
+Evaluation also always opens the PyBullet GUI. Without `--checkpoint`, it loads
+the newest `policy.pt` under `RL/runs/`. When evaluation finishes, the PyBullet
+window stays open until you close it or press Ctrl+C.
+
+See `RL/README.md` for the RL observation/action interface and longer training
+commands.
+
 ## Physics Realism
 
-The sim is tuned so contact, motion, and grasp behavior are useful for training.
+The sim is tuned so contact, motion, and grasp behavior are useful for scripted
+picking and RL experiments.
 
 Correct arm inertia is handled in the URDFs. The Doosan published URDF expressed
 link inertial origins in the robot base frame, so link 4's center of mass sat
@@ -111,15 +163,15 @@ angle, and `constraint_erp` is set to 0.9 to keep the loop stiff. The pinch
 force is set by contact stiffness, and the closing speed is capped at the real
 250 mm/s limit.
 
-The VGC10 suction model is simulated per cup, as described below. GUI runs are
-paced to wall clock time, while headless runs execute as fast as possible.
+The VGC10 suction model is simulated per cup. GUI runs are paced to wall clock
+time, while headless runs execute as fast as possible.
 
 ## Picker Behavior
 
-Every episode starts from robot home with the gripper open. The picker waits
-until the live object state enters the reachable belt window, tracks the object
-AABB center and top with low pass filtered state, and moves the TCP with capped
-approach, tracking, descent, lift, and yaw speeds.
+Every scripted-pick episode starts from robot home with the gripper open. The
+picker waits until the live object state enters the reachable belt window,
+tracks the object AABB center and top with low pass filtered state, and moves
+the TCP with capped approach, tracking, descent, lift, and yaw speeds.
 
 The gripper follows object yaw from PyBullet state. For the Robotiq gripper, the
 close width comes from the randomized object grasp width. While the fingers
@@ -161,51 +213,6 @@ compression. Hold force is 45 N per sealed cup, so four cups provide about
 loads. Robot and object collisions are disabled while held and enabled again on
 release.
 
-## Data
-
-Picker runs record training data by default. Use `--no-record` to disable
-recording.
-
-```bash
-python run_sim.py --mode robotiq_2f140_gripper --headless -n 20 --seed 10
-python run_sim.py --mode vgc10_gripper --headless -n 20 --seed 10
-```
-
-Each run gets its own folder under `data/data_2f140/` or `data/data_vgc10/`.
-Use `--data-dir` to override the base folder.
-
-```text
-data/data_2f140/run_20260707-132929_seed3/
-    run.json        gripper, seed, sample rate, sim timestep
-    ep0001.npz      one file per episode
-    ep0002.npz
-    index.jsonl     one summary line per episode
-```
-
-Recording covers only the grasp attempt, from `approach` to the end of `lift`.
-Idle waiting and the return home carry are not recorded. The success label still
-reflects the full episode, so dropping the object on the way home is marked with
-`success: false` and `final_phase: failed_return_home`.
-
-Per episode arrays are sampled at 60 Hz and aligned. They include `t`,
-`phase_idx`, `phase_names`, `joint_q`, `joint_qd`, `grip_state`, `holding`,
-`tcp_pos`, `tcp_quat`, `obj_pos`, `obj_quat`, `obj_linvel`, and `meta`.
-`grip_state` is the 2F-140 pad gap in meters for the finger gripper, or the
-sealed cup count for the VGC10. `meta` is a JSON string containing the object
-spec, belt speed, spawn data, phase timestamps, and success label.
-
-```python
-import json, numpy as np
-
-d = np.load("data/data_2f140/run_20260707-132929_seed3/ep0001.npz")
-meta = json.loads(str(d["meta"]))
-state = np.hstack([d["joint_q"], d["joint_qd"], d["obj_pos"], d["obj_linvel"]])
-```
-
-Recorder implementation lives in `sim_cell/recorder.py` and is hooked into
-`scripts/follow_and_pick.py`. Training scripts are not part of this repository
-yet. The dataset above is the intended input for them.
-
 ## Tuning
 
 Per gripper setup is in `scripts/robotiq_2f140_gripper.py` and
@@ -216,24 +223,27 @@ offset, squeeze margin, and suction lip clearance.
 
 Shared simulator values are in `sim_cell/config.py`, `sim_cell/objects.py`, and
 `scripts/follow_and_pick.py`. These cover belt configuration, physics timestep,
-solver values, object randomization, data folders, picker speeds, acceleration
-limits, tolerances, settle hop, and suction press depth.
+solver values, object randomization, picker speeds, acceleration limits,
+tolerances, settle hop, and suction press depth.
+
+RL-specific parameters are in `RL/vgc10_pick_env.py` and
+`RL/train_vgc10_ppo.py`.
 
 ## Project Layout
 
-The main CLI entrypoint is `run_sim.py`. The shared picker controller is
-`scripts/follow_and_pick.py`. The finger and suction profiles are
+The main CLI entrypoint is `run_sim.py`. The shared scripted picker controller
+is `scripts/follow_and_pick.py`. The finger and suction profiles are
 `scripts/robotiq_2f140_gripper.py` and `scripts/vgc10_gripper.py`. The viewer is
 `scripts/view_cell.py`, and the README image renderer is
 `scripts/capture_showcase.py`.
 
 The simulator package is in `sim_cell/`. Key modules are `env.py`, `world.py`,
-`conveyor.py`, `objects.py`, `recorder.py`, and `robots/`. URDFs and meshes are
-stored in `assets/`. Rendered README images are stored in `docs/`.
+`conveyor.py`, `objects.py`, and `robots/`. URDFs and meshes are stored in
+`assets/`. Rendered README images are stored in `docs/`. Reinforcement-learning
+code is in `RL/`.
 
 ## Current Scope
 
-The picker uses simulator state, not RGBD perception. The camera preview is
-visual only and is not recorded into datasets. Training code is outside this
-repository for now. The simulation is deterministic for a fixed seed, subject to
-PyBullet and platform level numeric differences.
+The picker and RL environment use simulator state, not RGBD perception. The
+camera preview is visual only. Normal picker runs write no dataset files. The
+current learning path trains PPO policies directly in PyBullet.
