@@ -41,6 +41,8 @@ policy sees successful center, descend, vacuum, and lift behavior. When training
 finishes, the PyBullet window stays open until you close it or press Ctrl+C.
 Warm-start uses the same VGC10 suction timing as `scripts/follow_and_pick.py`
 and only behavior-clones successful scripted episodes.
+After warm-start, PPO now starts with low action noise; early training logs
+should show entropy near `0.1-0.3`, not around `4-5`.
 
 Default training is randomized: mixed luggage/primitive objects, randomized
 object size, mass, friction, yaw, spawn location, and conveyor speed. Use

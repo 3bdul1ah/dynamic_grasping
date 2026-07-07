@@ -90,7 +90,7 @@ def main():
     finally:
         if finished:
             hold_gui_open(env)
-        env.close()
+        close_env(env)
 
     print(
         f"successes: {successes}/{args.episodes}  "
@@ -103,6 +103,13 @@ def hold_gui_open(env: VGC10PickEnv):
     try:
         while env.env.world.connected():
             env.env.step()
+    except KeyboardInterrupt:
+        pass
+
+
+def close_env(env: VGC10PickEnv):
+    try:
+        env.close()
     except KeyboardInterrupt:
         pass
 

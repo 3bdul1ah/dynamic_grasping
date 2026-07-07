@@ -21,7 +21,8 @@ def set_seed(seed: int):
 
 
 class ActorCritic(nn.Module):
-    def __init__(self, obs_dim: int, action_dim: int, hidden: int = 128):
+    def __init__(self, obs_dim: int, action_dim: int, hidden: int = 128,
+                 initial_log_std: float = -1.2):
         super().__init__()
         self.actor = nn.Sequential(
             nn.Linear(obs_dim, hidden),
@@ -37,7 +38,7 @@ class ActorCritic(nn.Module):
             nn.Tanh(),
             nn.Linear(hidden, 1),
         )
-        self.log_std = nn.Parameter(torch.full((action_dim,), -0.45))
+        self.log_std = nn.Parameter(torch.full((action_dim,), float(initial_log_std)))
 
     def distribution(self, obs: torch.Tensor) -> tuple[Normal, torch.Tensor]:
         mean = self.actor(obs)

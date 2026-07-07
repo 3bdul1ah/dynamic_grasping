@@ -40,7 +40,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gae-lambda", type=float, default=0.94)
     parser.add_argument("--clip-ratio", type=float, default=0.20)
     parser.add_argument("--learning-rate", type=float, default=3.0e-4)
-    parser.add_argument("--entropy-coef", type=float, default=0.015)
+    parser.add_argument("--entropy-coef", type=float, default=0.003)
     parser.add_argument("--value-coef", type=float, default=0.50)
     parser.add_argument("--max-grad-norm", type=float, default=0.5)
     parser.add_argument("--hidden", type=int, default=128)
@@ -70,9 +70,13 @@ def parse_args() -> argparse.Namespace:
                         help="policy.pt to resume; defaults to newest RL/runs/**/policy.pt")
     parser.add_argument("--fresh-start", action="store_true",
                         help="ignore existing policies and start a new model")
-    parser.add_argument("--warm-start-steps", type=int, default=512,
+    parser.add_argument("--warm-start-steps", type=int, default=1024,
                         help="scripted suction demonstrations before PPO")
-    parser.add_argument("--warm-start-epochs", type=int, default=5)
+    parser.add_argument("--warm-start-epochs", type=int, default=20)
+    parser.add_argument("--exploration-std", type=float, default=0.25,
+                        help="maximum action standard deviation after warm-start")
+    parser.add_argument("--min-exploration-std", type=float, default=0.08,
+                        help="minimum action standard deviation")
     parser.add_argument("--run-dir", type=Path, default=None)
     parser.add_argument("--save-every-updates", type=int, default=5)
     return parser.parse_args()
@@ -86,7 +90,12 @@ def main():
 
     obs_dim = VGC10PickEnv.observation_dim
     action_dim = VGC10PickEnv.action_dim
-    model = ActorCritic(obs_dim, action_dim, hidden=args.hidden).to(device)
+    model = ActorCritic(
+        obs_dim,
+        action_dim,
+        hidden=args.hidden,
+        initial_log_std=float(np.log(args.exploration_std)),
+    ).to(device)
     loaded_checkpoint = None
     if resume_path is not None:
         loaded_model, loaded_checkpoint = load_checkpoint(resume_path, device=device)
@@ -96,6 +105,7 @@ def main():
         ):
             model = loaded_model
             args.hidden = int(loaded_checkpoint.get("hidden", args.hidden))
+            clamp_policy_std(model, args)
             print(f"resuming latest policy: {resume_path}", flush=True)
         else:
             print(
@@ -107,6 +117,7 @@ def main():
             loaded_checkpoint = None
 
     model.train()
+    clamp_policy_std(model, args)
     # Create the optimizer before starting the PyBullet GUI. In this Torch
     # build, Adam imports Torch Dynamo/Triton lazily; doing that after PyBullet
     # starts GUI threads can segfault inside native extension loading.
@@ -175,6 +186,7 @@ def main():
                 episode_successes.append(float(success))
 
             stats = ppo_update(model, optimizer, rollout, args, device)
+            clamp_policy_std(model, args)
             mean_return = float(np.mean(episode_returns)) if episode_returns else 0.0
             success_rate = float(np.mean(episode_successes)) if episode_successes else 0.0
             current_return = mean_return
@@ -197,7 +209,7 @@ def main():
     finally:
         if finished:
             hold_gui_open(env)
-        env.close()
+        close_env(env)
 
 
 def behavior_clone_from_expert(env: VGC10PickEnv, model: ActorCritic,
@@ -252,6 +264,7 @@ def behavior_clone_from_expert(env: VGC10PickEnv, model: ActorCritic,
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
             optimizer.step()
+            clamp_policy_std(model, args)
             last_loss = float(loss.item())
 
     success_rate = successes / max(episodes, 1)
@@ -260,6 +273,7 @@ def behavior_clone_from_expert(env: VGC10PickEnv, model: ActorCritic,
         f"episodes {episodes}  success {success_rate:.2f}  bc_loss {last_loss:.4f}",
         flush=True,
     )
+    clamp_policy_std(model, args)
     return env.reset()
 
 
@@ -268,6 +282,13 @@ def hold_gui_open(env: VGC10PickEnv):
     try:
         while env.env.world.connected():
             env.env.step()
+    except KeyboardInterrupt:
+        pass
+
+
+def close_env(env: VGC10PickEnv):
+    try:
+        env.close()
     except KeyboardInterrupt:
         pass
 
@@ -419,6 +440,13 @@ def args_to_jsonable(args: argparse.Namespace) -> dict:
         if isinstance(value, Path):
             data[key] = str(value)
     return data
+
+
+def clamp_policy_std(model: ActorCritic, args: argparse.Namespace):
+    min_std = max(float(args.min_exploration_std), 1.0e-4)
+    max_std = max(float(args.exploration_std), min_std)
+    with torch.no_grad():
+        model.log_std.clamp_(min=float(np.log(min_std)), max=float(np.log(max_std)))
 
 
 def resolve_device(args: argparse.Namespace) -> torch.device:
