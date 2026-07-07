@@ -68,7 +68,7 @@ case:
 python RL/train_vgc10_ppo.py --shape luggage --fixed-speed --no-domain-randomization --timesteps 20000
 ```
 
-Recommended curriculum:
+Recommended two-phase curriculum on CPU:
 
 ```bash
 # Phase 1: learn stable suction first on an easy fixed case.
@@ -76,6 +76,16 @@ python RL/train_vgc10_ppo.py --fresh-start --shape luggage --fixed-speed --no-do
 
 # Phase 2: continue from the best easy policy, then add random objects/speeds.
 python RL/train_vgc10_ppo.py --best --shape random --timesteps 50000 --device cpu
+```
+
+Recommended two-phase curriculum on GPU:
+
+```bash
+# Phase 1: learn stable suction first on an easy fixed case.
+python RL/train_vgc10_ppo.py --fresh-start --shape luggage --fixed-speed --no-domain-randomization --timesteps 12000 --gpu
+
+# Phase 2: continue from the best easy policy, then add random objects/speeds.
+python RL/train_vgc10_ppo.py --best --shape random --timesteps 50000 --gpu
 ```
 
 Use `--fresh-start` only for Phase 1. Do not use it for Phase 2, because Phase 2

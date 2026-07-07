@@ -122,11 +122,18 @@ The GUI uses PyBullet's normal renderer and shadows by default. If a local
 graphics driver crashes, rerun with `SIM_ENV_SAFE_GUI=1` to force software
 OpenGL2.
 
-Recommended RL curriculum:
+Recommended two-phase RL curriculum on CPU:
 
 ```bash
 python RL/train_vgc10_ppo.py --fresh-start --shape luggage --fixed-speed --no-domain-randomization --timesteps 12000 --device cpu
 python RL/train_vgc10_ppo.py --best --shape random --timesteps 50000 --device cpu
+```
+
+Recommended two-phase RL curriculum on GPU:
+
+```bash
+python RL/train_vgc10_ppo.py --fresh-start --shape luggage --fixed-speed --no-domain-randomization --timesteps 12000 --gpu
+python RL/train_vgc10_ppo.py --best --shape random --timesteps 50000 --gpu
 ```
 
 Use `--fresh-start` only for the fixed-speed/easy phase. The randomized phase
