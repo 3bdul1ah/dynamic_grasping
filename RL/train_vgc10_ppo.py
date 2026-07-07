@@ -5,21 +5,39 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from collections import deque
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+
+
+def default_cpu_device_requested() -> bool:
+    argv = sys.argv[1:]
+    for index, arg in enumerate(argv):
+        if arg == "--gpu":
+            return False
+        if arg == "--device":
+            value = argv[index + 1].lower() if index + 1 < len(argv) else "cpu"
+            return value == "cpu"
+        if arg.startswith("--device="):
+            return arg.split("=", 1)[1].lower() == "cpu"
+    return True
+
+
+if default_cpu_device_requested():
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+
 import torch
 import torch.nn.functional as F
 
 if __package__ in (None, ""):
-    import sys
-
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from RL.ppo import (
     ActorCritic,
+    latest_best_policy_path,
     latest_policy_path,
     load_checkpoint,
     save_checkpoint,
@@ -68,6 +86,8 @@ def parse_args() -> argparse.Namespace:
                         help="explicit torch device: cpu, cuda, cuda:0, or auto")
     parser.add_argument("--checkpoint", type=Path, default=None,
                         help="policy.pt to resume; defaults to newest RL/runs/**/policy.pt")
+    parser.add_argument("--best", action="store_true",
+                        help="resume newest RL/runs/**/best_policy.pt instead of newest policy.pt")
     parser.add_argument("--fresh-start", action="store_true",
                         help="ignore existing policies and start a new model")
     parser.add_argument("--warm-start-steps", type=int, default=1024,
@@ -78,7 +98,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-exploration-std", type=float, default=0.08,
                         help="minimum action standard deviation")
     parser.add_argument("--run-dir", type=Path, default=None)
-    parser.add_argument("--save-every-updates", type=int, default=5)
+    parser.add_argument("--save-every-updates", type=int, default=1)
     return parser.parse_args()
 
 
@@ -86,7 +106,9 @@ def main():
     args = parse_args()
     set_seed(args.seed)
     device = resolve_device(args)
-    resume_path = None if args.fresh_start else (args.checkpoint or latest_policy_path())
+    resume_path = None
+    if not args.fresh_start:
+        resume_path = args.checkpoint or (latest_best_policy_path() if args.best else latest_policy_path())
 
     obs_dim = VGC10PickEnv.observation_dim
     action_dim = VGC10PickEnv.action_dim
@@ -167,9 +189,15 @@ def main():
     episode_returns = deque(maxlen=50)
     episode_successes = deque(maxlen=50)
     current_return = 0.0
+    current_success_rate = 0.0
     rollout_episode_return = 0.0
     total_steps = int(loaded_checkpoint.get("total_steps", 0)) if loaded_checkpoint else 0
     update_index = int(loaded_checkpoint.get("update", 0)) if loaded_checkpoint else 0
+    best_success_rate = existing_best_success_rate(run_dir)
+    if best_success_rate is None and loaded_checkpoint is not None:
+        best_success_rate = float(loaded_checkpoint.get("success_rate50", float("-inf")))
+    if best_success_rate is None:
+        best_success_rate = float("-inf")
     target_steps = total_steps + args.timesteps
     finished = False
 
@@ -190,6 +218,7 @@ def main():
             mean_return = float(np.mean(episode_returns)) if episode_returns else 0.0
             success_rate = float(np.mean(episode_successes)) if episode_successes else 0.0
             current_return = mean_return
+            current_success_rate = success_rate
             print(
                 f"update {update_index:04d}  steps {total_steps:7d}  "
                 f"return50 {mean_return:7.2f}  success50 {success_rate:5.2f}  "
@@ -200,12 +229,22 @@ def main():
 
             if update_index % args.save_every_updates == 0:
                 save_policy(run_dir / "policy.pt", model, env, args, update_index, total_steps, current_return, success_rate)
+            if success_rate > best_success_rate:
+                best_success_rate = success_rate
+                save_policy(run_dir / "best_policy.pt", model, env, args, update_index, total_steps, current_return, success_rate)
+                print(
+                    f"new best policy: {run_dir / 'best_policy.pt'}  "
+                    f"success50 {success_rate:.2f}",
+                    flush=True,
+                )
 
-        save_policy(run_dir / "policy.pt", model, env, args, update_index, total_steps, current_return, float(np.mean(episode_successes)) if episode_successes else 0.0)
+        save_policy(run_dir / "policy.pt", model, env, args, update_index, total_steps, current_return, current_success_rate)
         print(f"saved policy: {run_dir / 'policy.pt'}")
         finished = True
     except KeyboardInterrupt:
         print("\ntraining interrupted")
+        save_policy(run_dir / "policy.pt", model, env, args, update_index, total_steps, current_return, current_success_rate)
+        print(f"saved interrupted policy: {run_dir / 'policy.pt'}")
     finally:
         if finished:
             hold_gui_open(env)
@@ -432,6 +471,19 @@ def save_policy(path: Path, model: ActorCritic, env: VGC10PickEnv,
             "train_args": args_to_jsonable(args),
         },
     )
+
+
+def existing_best_success_rate(run_dir: Path) -> float | None:
+    path = run_dir / "best_policy.pt"
+    if not path.is_file():
+        return None
+    try:
+        checkpoint = torch.load(path, map_location="cpu")
+    except Exception:
+        return None
+    if not isinstance(checkpoint, dict) or "success_rate50" not in checkpoint:
+        return None
+    return float(checkpoint["success_rate50"])
 
 
 def args_to_jsonable(args: argparse.Namespace) -> dict:

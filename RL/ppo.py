@@ -82,8 +82,16 @@ def load_checkpoint(path: str | Path, device: torch.device | str = "cpu") -> tup
     return model, checkpoint
 
 
-def latest_policy_path(runs_dir: str | Path = DEFAULT_RUNS_DIR) -> Path | None:
-    policies = [path for path in Path(runs_dir).glob("**/policy.pt") if path.is_file()]
+def _latest_named_policy(filename: str, runs_dir: str | Path = DEFAULT_RUNS_DIR) -> Path | None:
+    policies = [path for path in Path(runs_dir).glob(f"**/{filename}") if path.is_file()]
     if not policies:
         return None
     return max(policies, key=lambda path: path.stat().st_mtime)
+
+
+def latest_policy_path(runs_dir: str | Path = DEFAULT_RUNS_DIR) -> Path | None:
+    return _latest_named_policy("policy.pt", runs_dir)
+
+
+def latest_best_policy_path(runs_dir: str | Path = DEFAULT_RUNS_DIR) -> Path | None:
+    return _latest_named_policy("best_policy.pt", runs_dir)

@@ -8,7 +8,7 @@
     "gae_lambda": 0.94,
     "clip_ratio": 0.2,
     "learning_rate": 0.0003,
-    "entropy_coef": 0.015,
+    "entropy_coef": 0.003,
     "value_coef": 0.5,
     "max_grad_norm": 0.5,
     "hidden": 128,
@@ -24,9 +24,11 @@
     "device": "cpu",
     "checkpoint": null,
     "fresh_start": false,
-    "warm_start_steps": 512,
-    "warm_start_epochs": 5,
-    "run_dir": "RL/runs/vgc10_ppo_20260707-162012",
+    "warm_start_steps": 1024,
+    "warm_start_epochs": 20,
+    "exploration_std": 0.25,
+    "min_exploration_std": 0.08,
+    "run_dir": "/home/abdullah/sim_env/RL/runs/vgc10_ppo_20260707-162012",
     "save_every_updates": 5
   },
   "env_config": {
@@ -66,5 +68,5 @@
   },
   "obs_dim": 23,
   "action_dim": 5,
-  "resumed_from": null
+  "resumed_from": "/home/abdullah/sim_env/RL/runs/vgc10_ppo_20260707-162012/policy.pt"
 }

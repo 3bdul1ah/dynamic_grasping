@@ -4,17 +4,34 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
+
+
+def default_cpu_device_requested() -> bool:
+    argv = sys.argv[1:]
+    for index, arg in enumerate(argv):
+        if arg == "--gpu":
+            return False
+        if arg == "--device":
+            value = argv[index + 1].lower() if index + 1 < len(argv) else "cpu"
+            return value == "cpu"
+        if arg.startswith("--device="):
+            return arg.split("=", 1)[1].lower() == "cpu"
+    return True
+
+
+if default_cpu_device_requested():
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+
 import torch
 
 if __package__ in (None, ""):
-    import sys
-
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from RL.ppo import latest_policy_path, load_checkpoint
+from RL.ppo import latest_best_policy_path, latest_policy_path, load_checkpoint
 from RL.vgc10_pick_env import VGC10PickEnv, VGC10PickEnvConfig
 
 
@@ -22,6 +39,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, default=None,
                         help="defaults to newest RL/runs/**/policy.pt")
+    parser.add_argument("--best", action="store_true",
+                        help="load newest RL/runs/**/best_policy.pt instead of newest policy.pt")
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--stochastic", action="store_true",
                         help="sample from the policy instead of using the mean action")
@@ -43,9 +62,10 @@ def parse_args() -> argparse.Namespace:
 def main():
     args = parse_args()
     device = resolve_device(args)
-    checkpoint_path = args.checkpoint or latest_policy_path()
+    checkpoint_path = args.checkpoint or (latest_best_policy_path() if args.best else latest_policy_path())
     if checkpoint_path is None:
-        raise SystemExit("no policy.pt found under RL/runs. Train first with `python RL/train_vgc10_ppo.py`.")
+        name = "best_policy.pt" if args.best else "policy.pt"
+        raise SystemExit(f"no {name} found under RL/runs. Train first with `python RL/train_vgc10_ppo.py`.")
     print(f"loading policy: {checkpoint_path}")
     model, checkpoint = load_checkpoint(checkpoint_path, device=device)
 
