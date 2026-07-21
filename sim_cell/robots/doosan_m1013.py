@@ -68,6 +68,14 @@ class DoosanM1013:
             p.getJointInfo(self.body_id, j, physicsClientId=world.cid)[11]
             for j in self.arm_joints
         ])
+        self.lower_limits = np.array([
+            p.getJointInfo(self.body_id, j, physicsClientId=world.cid)[8]
+            for j in self.arm_joints
+        ])
+        self.upper_limits = np.array([
+            p.getJointInfo(self.body_id, j, physicsClientId=world.cid)[9]
+            for j in self.arm_joints
+        ])
         self.accel_limits = np.asarray(cfg.arm_max_accels, dtype=float)
 
         # IK arrays cover every movable joint in index order; the arm joints
@@ -84,6 +92,13 @@ class DoosanM1013:
     def joint_positions(self) -> np.ndarray:
         states = p.getJointStates(self.body_id, self.arm_joints, physicsClientId=self.world.cid)
         return np.array([s[0] for s in states])
+
+    def joint_velocities(self) -> np.ndarray:
+        states = p.getJointStates(self.body_id, self.arm_joints, physicsClientId=self.world.cid)
+        return np.array([s[1] for s in states])
+
+    def joint_limits(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.lower_limits.copy(), self.upper_limits.copy()
 
     def tcp_pose(self):
         """Return (position, quaternion) of the TCP frame in world coordinates."""

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="5">
+<title>VGC10 PPO Training Dashboard</title>
+<style>
+body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 24px; color: #17202a; background: #f7f8fa; }
+h1 { margin: 0 0 6px; font-size: 24px; }
+.meta { color: #5d6d7e; font-size: 13px; margin-bottom: 18px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.card { background: white; border: 1px solid #dfe6ee; border-radius: 8px; padding: 12px; }
+.label { color: #6b7b8c; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.value { font-size: 24px; font-weight: 700; margin-top: 4px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+.panel { background: white; border: 1px solid #dfe6ee; border-radius: 8px; padding: 12px; }
+.panel h2 { font-size: 15px; margin: 0 0 8px; }
+canvas { width: 100%; height: 180px; display: block; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; background: white; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid #edf1f5; }
+th:first-child, td:first-child { text-align: left; }
+.paths { margin-top: 16px; font-size: 13px; color: #405264; }
+code { background: #eef2f6; padding: 2px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>VGC10 PPO Training</h1>
+<div class="meta">Run: <code>RL/runs/vgc10_ppo_20260707-182556</code> | updated 2026-07-07 18:26:11 | auto-refresh 5s</div>
+<div class="cards">
+  <div class="card"><div class="label">Update</div><div id="update" class="value">-</div></div>
+  <div class="card"><div class="label">Steps</div><div id="steps" class="value">-</div></div>
+  <div class="card"><div class="label">Success50</div><div id="success50" class="value">-</div></div>
+  <div class="card"><div class="label">Return50</div><div id="return50" class="value">-</div></div>
+  <div class="card"><div class="label">Best Success</div><div id="best" class="value">-</div></div>
+</div>
+<div class="grid">
+  <div class="panel"><h2>Success50</h2><canvas id="chart_success" width="720" height="180"></canvas></div>
+  <div class="panel"><h2>Return50</h2><canvas id="chart_return" width="720" height="180"></canvas></div>
+  <div class="panel"><h2>Value Loss</h2><canvas id="chart_value" width="720" height="180"></canvas></div>
+  <div class="panel"><h2>Entropy</h2><canvas id="chart_entropy" width="720" height="180"></canvas></div>
+</div>
+<div class="panel" style="margin-top:12px">
+<h2>Recent Updates</h2>
+<table><thead><tr><th>update</th><th>steps</th><th>success50</th><th>return50</th><th>value</th><th>entropy</th></tr></thead><tbody id="recent"></tbody></table>
+</div>
+<div class="paths">Metrics: <code>RL/runs/vgc10_ppo_20260707-182556/metrics.csv</code><br>Log: <code>RL/runs/vgc10_ppo_20260707-182556/train.log</code></div>
+<script>
+const data = [{"update": 1, "steps": 1024, "return50": 41.043975060822646, "success50": 1.0, "policy_loss": -0.014682628214359283, "value_loss": 648.6983642578125, "entropy": -1.2831385135650635, "best_success50": 1.0, "best_return50": 41.043975060822646}, {"update": 2, "steps": 2048, "return50": 41.25391009082974, "success50": 1.0, "policy_loss": 0.05696060508489609, "value_loss": 530.0604858398438, "entropy": -1.2800911664962769, "best_success50": 1.0, "best_return50": 41.25391009082974}];
+const latest = data.length ? data[data.length - 1] : {};
+const fmt = (v, d=2) => (v === undefined || v === "" || Number.isNaN(Number(v))) ? "-" : Number(v).toFixed(d);
+document.getElementById("update").textContent = latest.update ?? "-";
+document.getElementById("steps").textContent = latest.steps ?? "-";
+document.getElementById("success50").textContent = fmt(latest.success50, 2);
+document.getElementById("return50").textContent = fmt(latest.return50, 1);
+document.getElementById("best").textContent = fmt(latest.best_success50, 2);
+function draw(canvasId, key, color, fixedMin=null, fixedMax=null) {
+  const canvas = document.getElementById(canvasId);
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height, p = 24;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = "#d8e0e8"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(p, h-p); ctx.lineTo(w-p, h-p); ctx.lineTo(w-p, p); ctx.stroke();
+  const vals = data.map(r => Number(r[key])).filter(v => Number.isFinite(v));
+  if (vals.length < 2) return;
+  let min = fixedMin ?? Math.min(...vals);
+  let max = fixedMax ?? Math.max(...vals);
+  if (min === max) { min -= 1; max += 1; }
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+  data.forEach((r, i) => {
+    const v = Number(r[key]); if (!Number.isFinite(v)) return;
+    const x = p + (w - 2*p) * (i / Math.max(1, data.length - 1));
+    const y = h - p - (h - 2*p) * ((v - min) / (max - min));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = "#536271"; ctx.font = "12px system-ui";
+  ctx.fillText(max.toFixed(2), p, 14); ctx.fillText(min.toFixed(2), p, h-6);
+}
+draw("chart_success", "success50", "#138a5b", 0, 1);
+draw("chart_return", "return50", "#2454a6");
+draw("chart_value", "value_loss", "#a65f24");
+draw("chart_entropy", "entropy", "#6d4aa8");
+document.getElementById("recent").innerHTML = data.slice(-20).reverse().map(r =>
+  `<tr><td>${r.update}</td><td>${r.steps}</td><td>${fmt(r.success50,2)}</td><td>${fmt(r.return50,1)}</td><td>${fmt(r.value_loss,1)}</td><td>${fmt(r.entropy,3)}</td></tr>`
+).join("");
+</script>
+</body>
+</html>

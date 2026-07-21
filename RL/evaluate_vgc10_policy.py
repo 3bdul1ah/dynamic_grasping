@@ -70,6 +70,16 @@ def main():
     model, checkpoint = load_checkpoint(checkpoint_path, device=device)
 
     env_config = dict(checkpoint.get("env_config", {}))
+    defaults = VGC10PickEnvConfig()
+    if int(checkpoint.get("obs_dim", 0)) == 35:
+        if "include_tool_tilt_observation" not in env_config:
+            env_config["include_tool_tilt_observation"] = False
+        if "expert_residual_control" not in env_config:
+            env_config["expert_residual_control"] = False
+    if float(env_config.get("success_lift_clearance", 0.0)) < defaults.success_lift_clearance:
+        env_config["success_lift_clearance"] = defaults.success_lift_clearance
+    env_config.setdefault("success_stable_steps", defaults.success_stable_steps)
+    env_config.setdefault("lift_settle_seconds", defaults.lift_settle_seconds)
     env_config["gui"] = True
     env_config["seed"] = args.seed
     if args.shape is not None:
@@ -100,9 +110,14 @@ def main():
             returns.append(total_reward)
             print(
                 f"episode {episode:03d}: {'SUCCESS' if success else 'FAILED'}  "
+                f"reason {final_info.get('done_reason', '-')}  "
                 f"return {total_reward:.2f}  holding {final_info.get('holding')}  "
+                f"lifted {final_info.get('lifted')}  "
+                f"clearance {final_info.get('lift_clearance', np.nan):.3f}  "
+                f"stable {final_info.get('stable_lift_steps', 0)}/{final_info.get('required_stable_lift_steps', '-')}  "
                 f"xy_error {final_info.get('xy_error', np.nan):.3f}  "
-                f"z_error {final_info.get('z_error', np.nan):.3f}"
+                f"z_error {final_info.get('z_error', np.nan):.3f}  "
+                f"phase {final_info.get('expert_phase', '-')}"
             )
         finished = True
     except KeyboardInterrupt:

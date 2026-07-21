@@ -88,8 +88,8 @@ belt and object values, and the camera preview.
 ## RL Training
 
 The active learning path is reinforcement learning in `RL/`, where a PPO policy
-controls task-space TCP deltas, yaw deltas, and the VGC10 suction gate directly
-in PyBullet.
+observes robot/object/belt state and predicts Doosan joint residuals plus the
+VGC10 suction gate directly in PyBullet.
 
 Train a VGC10 PPO policy:
 
@@ -108,12 +108,10 @@ python RL/train_vgc10_ppo.py --device auto --timesteps 20000
 If `--gpu` is requested but CUDA cannot initialize, the trainer exits with a
 clear driver/PyTorch message instead of starting a broken run.
 
-Training always opens the PyBullet GUI. If `RL/runs/**/policy.pt` exists, the
-trainer resumes the newest policy by default and keeps improving it. New runs
-start with scripted suction warm-start steps before PPO updates. When training
-finishes, the PyBullet window stays open until you close it or press Ctrl+C.
-The trainer saves `policy.pt` every update as the latest checkpoint and
-`best_policy.pt` whenever `success50` improves.
+Training is headless by default. Pass `--gui` only when you want to watch the
+run in PyBullet. If `RL/runs/**/policy.pt` exists, the trainer resumes the
+newest policy by default and keeps improving it. New runs start with scripted
+suction warm-start steps before PPO updates.
 By default, RL training randomizes object type, size, mass, friction, yaw,
 spawn location, and conveyor speed. Use `--fixed-speed` or
 `--no-domain-randomization` only for controlled debugging.
@@ -122,35 +120,16 @@ The GUI uses PyBullet's normal renderer and shadows by default. If a local
 graphics driver crashes, rerun with `SIM_ENV_SAFE_GUI=1` to force software
 OpenGL2.
 
-Recommended two-phase RL curriculum on CPU:
-
-```bash
-python RL/train_vgc10_ppo.py --fresh-start --shape luggage --fixed-speed --no-domain-randomization --timesteps 12000 --device cpu
-python RL/train_vgc10_ppo.py --best --shape random --timesteps 50000 --device cpu
-```
-
-Recommended two-phase RL curriculum on GPU:
-
-```bash
-python RL/train_vgc10_ppo.py --fresh-start --shape luggage --fixed-speed --no-domain-randomization --timesteps 12000 --gpu
-python RL/train_vgc10_ppo.py --best --shape random --timesteps 50000 --gpu
-```
-
-Use `--fresh-start` only for the fixed-speed/easy phase. The randomized phase
-should continue from the best saved policy.
-
 Evaluate a saved policy:
 
 ```bash
 python RL/evaluate_vgc10_policy.py --episodes 5
 python RL/evaluate_vgc10_policy.py --checkpoint RL/runs/<run>/policy.pt --episodes 3
-python RL/evaluate_vgc10_policy.py --best --episodes 5
 ```
 
 Evaluation also always opens the PyBullet GUI. Without `--checkpoint`, it loads
-the newest `policy.pt` under `RL/runs/`. Use `--best` to load the newest
-`best_policy.pt`. When evaluation finishes, the PyBullet window stays open
-until you close it or press Ctrl+C.
+the newest `policy.pt` under `RL/runs/`. When evaluation finishes, the PyBullet
+window stays open until you close it or press Ctrl+C.
 
 See `RL/README.md` for the RL observation/action interface and longer training
 commands.
