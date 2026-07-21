@@ -38,3 +38,5 @@ data/*
 # Training run outputs
 train/runs/*
 !train/runs/.gitkeep
+
+RL/runs/
